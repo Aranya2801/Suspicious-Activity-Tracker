@@ -1,9 +1,25 @@
-line-length = 110
-target-version = "py312"
+[project]
+name = "suspicious-activity-tracker"
+version = "0.2.0"
+description = "Trajectory-based suspicious activity detection for fixed CCTV cameras"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Aranya Ghosh" }]
+requires-python = ">=3.10"
 
-[lint]
-select = ["E", "F", "I", "W", "UP"]
-ignore = ["E501"]  # line length handled by formatter, not a hard lint failure
+[tool.pytest.ini_options]
+testpaths = ["tests", "backend/tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
 
-[lint.isort]
-known-first-party = ["ai_models", "backend"]
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501", "B008", "B905"]  # B008: FastAPI Depends() defaults. B905: zip(strict=) needs 3.10+ everywhere, not worth it here
+
+[tool.ruff.lint.isort]
+known-first-party = ["ai_models", "backend", "experiments"]
