@@ -1,54 +1,18 @@
-# Contributing to Suspicious Activity Tracker
+# Contributing
 
-Thanks for considering a contribution. This project favors small, real,
-tested changes over large speculative ones — see
-`docs/architecture/future_work.md` for the explicit list of what's
-scoped out and why; that list is also the best place to look for ideas
-on what to contribute.
+Issues and pull requests are welcome. A few things that keep the repo in
+a state where the numbers in the README stay true:
 
-## Before you start
+- Run `ruff check .` and `PYTHONPATH=. python -m pytest` before opening a PR.
+- If a change touches `ai_models/`, rerun the experiments
+  (`python -m experiments.benchmark` etc., see the README) and update
+  `results/` and any README numbers that moved. If a number got worse,
+  say so in the PR; that is useful too.
+- New behaviour types go in `ai_models/sim/scene.py` with a `subtlety`
+  setting, and get a test that the generated tracks actually show the
+  behaviour (see `test_intrusion_actually_enters_zone_and_normals_do_not`).
+- Keep `ai_models/` free of web framework imports. The backend depends on
+  it, not the other way round.
 
-- Read `docs/guides/developer_guide.md` for the repository layout and
-  module boundaries.
-- Check `docs/architecture/future_work.md` to see if what you're
-  planning is already scoped/sequenced, or deliberately excluded with a
-  documented reason.
-- For anything nontrivial, open an issue first to discuss the approach
-  before writing code.
-
-## Development setup
-
-See `docs/guides/installation.md` — the "AI core only" or "Backend +
-lite AI core" setups are sufficient for most contributions and avoid the
-multi-gigabyte torch/ultralytics install.
-
-## Pull request checklist
-
-- [ ] New logic has real tests — synthetic data for AI core changes
-      (see `tests/ai/synthetic_data.py`), real in-memory-DB integration
-      tests for backend changes (see `backend/tests/test_integration_full_flow.py`
-      for the pattern).
-- [ ] `JWT_SECRET_KEY=test PYTHONPATH=. pytest -v` passes.
-- [ ] `ruff check ai_models backend` is clean.
-- [ ] If you touched the frontend: `npm run type-check && npm run lint && npm run build` all pass.
-- [ ] If you added a new SQLAlchemy model or column: a real Alembic
-      migration is included (`alembic revision --autogenerate`), and
-      you've reviewed the generated migration for correctness.
-- [ ] If you added a new dependency: it's pinned to an exact version in
-      the relevant `requirements*.txt` or `package.json`, not a loose
-      range — see `docs/guides/troubleshooting.md`'s FastAPI/instrumentator
-      incompatibility for why exact pins matter here.
-- [ ] Docstrings explain *why*, not just *what*, for any non-obvious
-      design decision — match the existing style in e.g.
-      `ai_models/anomaly/isolation_forest.py`.
-
-## Commit messages
-
-No strict format enforced, but please write a real sentence describing
-the change's effect, not just a restatement of the diff.
-
-## Code of conduct
-
-Be direct and substantive in code review; be respectful in tone. We'd
-rather have a contributor point out a real bug bluntly than soften
-useful feedback into vagueness.
+Good first things to work on are in the Limitations section of the
+README, especially anything that brings in labelled real footage.
