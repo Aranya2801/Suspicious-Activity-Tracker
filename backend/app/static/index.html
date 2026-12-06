@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAT dashboard</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+  header { background: #1f2933; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  main { max-width: 1100px; margin: 20px auto; padding: 0 16px; }
+  section { background: #fff; border: 1px solid #dde1e6; border-radius: 6px; padding: 14px 16px; margin-bottom: 16px; }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; font-size: 13px; vertical-align: top; }
+  th { color: #555; font-weight: 600; }
+  .kind { padding: 2px 6px; border-radius: 3px; font-size: 12px; color: #fff; }
+  .zone_intrusion { background: #c0392b; } .loitering { background: #d68910; } .anomaly { background: #6c3483; }
+  .muted { color: #888; }
+  button { cursor: pointer; padding: 3px 8px; }
+  input, select { padding: 4px 6px; }
+  #login { max-width: 320px; margin: 80px auto; }
+  .stats span { margin-right: 18px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header><h1>Suspicious Activity Tracker</h1><span id="who"></span></header>
+
+<section id="login">
+  <h2>Sign in</h2>
+  <p><input id="u" placeholder="username"></p>
+  <p><input id="p" type="password" placeholder="password"></p>
+  <button onclick="login()">Sign in</button>
+  <p id="loginErr" class="muted"></p>
+</section>
+
+<main id="app" class="hidden">
+  <section>
+    <h2>Overview</h2>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section>
+    <h2>Analyse a video</h2>
+    <select id="cam"></select>
+    <input type="file" id="video" accept="video/*">
+    <button onclick="upload()">Upload</button>
+    <span id="jobStatus" class="muted"></span>
+  </section>
+
+  <section>
+    <h2>Events</h2>
+    <select id="fKind" onchange="loadEvents()">
+      <option value="">all kinds</option><option>zone_intrusion</option><option>loitering</option><option>anomaly</option>
+    </select>
+    <select id="fStatus" onchange="loadEvents()">
+      <option value="new">unreviewed</option><option value="">all</option><option>confirmed</option><option>dismissed</option>
+    </select>
+    <table>
+      <thead><tr><th>#</th><th>camera</th><th>type</th><th>video time</th><th>score</th><th>details</th><th></th></tr></thead>
+      <tbody id="events"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+let token = sessionStorage.getItem("sat_token");
+const cams = {};
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ Authorization: "Bearer " + token }, opts.headers || {});
+  const r = await fetch(path, opts);
+  if (r.status === 401) { logout(); throw new Error("signed out"); }
+  if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+
+async function login() {
+  const body = new URLSearchParams({ username: u.value, password: p.value });
+  const r = await fetch("/api/auth/token", { method: "POST", body });
+  if (!r.ok) { loginErr.textContent = "Wrong username or password."; return; }
+  token = (await r.json()).access_token;
+  sessionStorage.setItem("sat_token", token);
+  start();
+}
+
+function logout() {
+  sessionStorage.removeItem("sat_token");
+  token = null;
+  document.getElementById("login").classList.remove("hidden");
+  app.classList.add("hidden");
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function describe(e) {
+  const d = e.details || {};
+  if (e.kind === "zone_intrusion") return "entered " + esc(d.zone);
+  if (e.kind === "loitering") return `stayed within ${d.spread_px}px for ${d.seconds}s`;
+  if (d.why) return d.why.map(([f, z]) => `${esc(f)} ${z > 0 ? "+" : ""}${z}σ`).join(", ");
+  return "";
+}
+
+async function loadEvents() {
+  const q = new URLSearchParams();
+  if (fKind.value) q.set("kind", fKind.value);
+  if (fStatus.value) q.set("status", fStatus.value);
+  const evs = await api("/api/events?" + q);
+  events.innerHTML = evs.map(e => `
+    <tr>
+      <td>${e.id}</td>
+      <td>${esc(cams[e.camera_id] || e.camera_id)}</td>
+      <td><span class="kind ${e.kind}">${e.kind.replace("_", " ")}</span></td>
+      <td>${e.video_time_s.toFixed(1)} s <span class="muted">track ${e.track_id}</span></td>
+      <td>${e.score.toFixed(3)}</td>
+      <td>${describe(e)}</td>
+      <td>${e.status === "new"
+        ? `<button onclick="review(${e.id},'confirmed')">confirm</button> <button onclick="review(${e.id},'dismissed')">dismiss</button>`
+        : `<span class="muted">${e.status}</span>`}</td>
+    </tr>`).join("") || `<tr><td colspan="7" class="muted">No events.</td></tr>`;
+  const s = await api("/api/stats");
+  const k = s.by_kind;
+  stats.innerHTML = `<span>zone intrusions: <b>${k.zone_intrusion || 0}</b></span>
+    <span>loitering: <b>${k.loitering || 0}</b></span><span>anomalies: <b>${k.anomaly || 0}</b></span>
+    <span class="muted">confirmed rate: ${s.reviewed_precision == null ? "n/a" : (100 * s.reviewed_precision).toFixed(0) + "%"}</span>`;
+}
+
+async function review(id, status) {
+  await api(`/api/events/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+  loadEvents();
+}
+
+async function upload() {
+  if (!video.files.length) return;
+  const fd = new FormData();
+  fd.append("video", video.files[0]);
+  jobStatus.textContent = "uploading...";
+  try {
+    let job = await api(`/api/cameras/${cam.value}/analyze`, { method: "POST", body: fd });
+    while (job.status === "queued" || job.status === "running") {
+      jobStatus.textContent = job.status + "...";
+      await new Promise(r => setTimeout(r, 1500));
+      job = await api(`/api/jobs/${job.id}`);
+    }
+    jobStatus.textContent = `${job.status}: ${job.message}`;
+    loadEvents();
+  } catch (err) { jobStatus.textContent = err.message; }
+}
+
+async function start() {
+  try {
+    const me = await api("/api/auth/me");
+    who.innerHTML = `${esc(me.username)} (${me.role}) <button onclick="logout()">sign out</button>`;
+  } catch { return; }
+  document.getElementById("login").classList.add("hidden");
+  app.classList.remove("hidden");
+  const list = await api("/api/cameras");
+  list.forEach(c => (cams[c.id] = c.name));
+  cam.innerHTML = list.map(c => `<option value="${c.id}">${esc(c.name)}${c.calibrated ? "" : " (rules only)"}</option>`).join("");
+  loadEvents();
+}
+
+if (token) start();
+</script>
+</body>
+</html>
